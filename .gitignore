@@ -10,3 +10,4 @@
 *.slnx
 
 [Bb]uild-release/
+.utmp/

@@ -44,7 +44,51 @@ namespace AxeThrowing.EditorTools
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Icon.png");
             if (icon != null)
                 PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+            SetupAndroid(icon);
             AssetDatabase.SaveAssets();
+        }
+
+        static void SetupAndroid(Texture2D icon)
+        {
+            var android = UnityEditor.Build.NamedBuildTarget.Android;
+            PlayerSettings.bundleVersion = "1.1.0";
+            PlayerSettings.SetApplicationIdentifier(android, "net.wilbrown.timberandiron");
+            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+            PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+
+            // Landscape either way up.
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+
+            var background = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Icons/Background.png");
+            var foreground = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Icons/Foreground.png");
+            foreach (PlatformIconKind kind in PlayerSettings.GetSupportedIconKinds(android))
+            {
+                PlatformIcon[] icons = PlayerSettings.GetPlatformIcons(android, kind);
+                foreach (PlatformIcon slot in icons)
+                {
+                    if (slot.maxLayerCount >= 2) slot.SetTextures(background, foreground);
+                    else slot.SetTextures(icon);
+                }
+                PlayerSettings.SetPlatformIcons(android, kind, icons);
+            }
+        }
+
+        [MenuItem("Axe Throwing/Build Android APK")]
+        public static void BuildAndroid()
+        {
+            Directory.CreateDirectory("Build-release");
+            EditorUserBuildSettings.buildAppBundle = false;
+            var report = BuildPipeline.BuildPlayer(EditorBuildSettings.scenes,
+                "Build-release/TimberAndIron-android.apk", BuildTarget.Android, BuildOptions.None);
+            if (report.summary.result != BuildResult.Succeeded)
+                throw new System.Exception("Build failed: " + report.summary.result);
+            Debug.Log("Build succeeded: Build-release/TimberAndIron-android.apk");
         }
 
         [MenuItem("Axe Throwing/Build Windows Game")]

@@ -1,7 +1,7 @@
-; Build the game first (Axe Throwing > Build Windows Game), then compile with Inno Setup 6.
+﻿; Build the game first (Axe Throwing > Build Windows Game), then compile with Inno Setup 6.
 [Setup]
 AppName=Timber & Iron
-AppVersion=1.0.0
+AppVersion=1.1.0
 SetupIconFile=TimberAndIron.ico
 UninstallDisplayIcon={app}\AxeThrowing.exe
 AppPublisher=WilBrown Creative

@@ -34,6 +34,21 @@ namespace AxeThrowing
         string banner = "", hint = "";
         int streak;
 
+        static bool Touch => Application.isMobilePlatform;
+
+        // Touch screens: these buttons sit on the 720-high canvas, bottom left.
+        static readonly Rect GuideButton = new Rect(20f, 630f, 170f, 70f);
+        static readonly Rect CancelButton = new Rect(20f, 540f, 170f, 70f);
+
+        // The part of the screen clear of notches and camera holes, and the canvas scale.
+        static Rect Safe => Screen.safeArea;
+        static float UiScale => Safe.height / 720f;
+
+        static Vector2 ToCanvas(Vector3 screen)
+        {
+            return new Vector2((screen.x - Safe.x) / UiScale, (Safe.yMax - screen.y) / UiScale);
+        }
+
         class Chip
         {
             public Transform Body;
@@ -48,7 +63,8 @@ namespace AxeThrowing
 
         void Awake()
         {
-            Application.targetFrameRate = 120;
+            Application.targetFrameRate = Touch ? 60 : 120;
+            if (Touch) Screen.sleepTimeout = SleepTimeout.NeverSleep;
             view = Camera.main;
             Arena.Build(view);
             target = Arena.BuildTarget();
@@ -98,6 +114,7 @@ namespace AxeThrowing
                 spent.RemoveAt(0);
             }
             held = Art.Axe();
+            aim = new Vector2(0f, ThrowMath.BoardCentreHeight);
             charge = 0f;
             chargeTime = 0f;
             tumbling = false;
@@ -142,10 +159,13 @@ namespace AxeThrowing
                     break;
 
                 case State.Aiming:
-                    UpdateAim();
+                    // A finger only aims while it is on the screen.
+                    bool pressed = Input.GetMouseButtonDown(0) &&
+                        !(Touch && GuideButton.Contains(ToCanvas(Input.mousePosition)));
+                    if (!Touch || pressed) UpdateAim();
                     charge = 0f;
                     PoseHeldAxe();
-                    if (Input.GetMouseButtonDown(0))
+                    if (pressed)
                     {
                         chargeTime = 0f;
                         Phase = State.Charging;
@@ -158,7 +178,12 @@ namespace AxeThrowing
                     charge = Mathf.PingPong(chargeTime / 1.25f, 1f); // fills, then drains
                     PoseHeldAxe();
                     if (Input.GetMouseButtonDown(1)) Phase = State.Aiming;
-                    else if (Input.GetMouseButtonUp(0)) Release(aim + Sway(), charge);
+                    else if (Input.GetMouseButtonUp(0))
+                    {
+                        // Lifting the finger on the cancel button puts the axe back.
+                        if (Touch && CancelButton.Contains(ToCanvas(Input.mousePosition))) Phase = State.Aiming;
+                        else Release(aim + Sway(), charge);
+                    }
                     break;
 
                 case State.Flying:
@@ -183,7 +208,9 @@ namespace AxeThrowing
 
         void UpdateAim()
         {
-            Ray ray = view.ScreenPointToRay(Input.mousePosition);
+            Vector3 pointer = Input.mousePosition;
+            if (Touch) pointer.y += Screen.height * 0.18f; // keep the crosshair above the finger
+            Ray ray = view.ScreenPointToRay(pointer);
             var board = new Plane(Vector3.back, new Vector3(0f, 0f, Distance));
             if (board.Raycast(ray, out float along))
             {
@@ -381,9 +408,11 @@ namespace AxeThrowing
             if (text == null) text = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = true };
 
             // Lay everything out on a 720-pixel-high canvas, whatever the window size.
-            float scale = Screen.height / 720f;
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-            float width = Screen.width / scale;
+            float scale = UiScale;
+            GUI.matrix = Matrix4x4.TRS(new Vector3(Safe.x, Screen.height - Safe.yMax, 0f), Quaternion.identity,
+                new Vector3(scale, scale, 1f));
+            float width = Safe.width / scale;
+            GUI.skin.button.fontSize = 24;
             float mid = width / 2f;
             var gold = new Color(1f, 0.8f, 0.25f);
             var pale = new Color(0.92f, 0.88f, 0.8f);
@@ -395,12 +424,15 @@ namespace AxeThrowing
                 Label(new Rect(mid - 330f, 130f, 660f, 90f), "TIMBER & IRON", 62, gold);
                 Label(new Rect(mid - 330f, 210f, 660f, 40f), "Axe Throwing", 26, pale);
                 Label(new Rect(mid - 290f, 265f, 580f, 190f),
-                    "Move the mouse to aim\nHold the left button to wind up, release to throw\n" +
-                    "Release in the green zone so the blade lands first\nRight click cancels  -  H hides the green zone\n" +
+                    (Touch
+                        ? "Touch and hold to wind up; slide to aim\nThe crosshair sits above your finger\n" +
+                          "Let go in the green zone so the blade lands first\nSlide to CANCEL to put the axe back\n"
+                        : "Move the mouse to aim\nHold the left button to wind up, release to throw\n" +
+                          "Release in the green zone so the blade lands first\nRight click cancels  -  H hides the green zone\n") +
                     ThrowsPerMatch + " throws, three distances, blue dots are worth " + ThrowMath.KillShotPoints,
                     21, pale);
                 Label(new Rect(mid - 330f, 462f, 660f, 30f), "Best score: " + best, 22, gold);
-                if (GUI.Button(new Rect(mid - 100f, 505f, 200f, 50f), "THROW  (Space)")) StartMatch();
+                if (GUI.Button(new Rect(mid - 130f, 500f, 260f, 66f), Touch ? "THROW" : "THROW  (Space)")) StartMatch();
                 return;
             }
 
@@ -424,8 +456,20 @@ namespace AxeThrowing
 
             if (Phase == State.Aiming || Phase == State.Charging)
             {
-                DrawCrosshair(scale);
+                DrawCrosshair();
                 DrawPowerMeter(width);
+                if (Touch)
+                {
+                    if (Phase == State.Charging)
+                    {
+                        Box(CancelButton, new Color(0.5f, 0.08f, 0.06f, 0.85f));
+                        Label(CancelButton, "CANCEL", 26, pale);
+                    }
+                    else if (GUI.Button(GuideButton, showGuide ? "Guide: on" : "Guide: off"))
+                    {
+                        showGuide = !showGuide;
+                    }
+                }
             }
 
             if (Phase == State.Result)
@@ -440,16 +484,17 @@ namespace AxeThrowing
                 Label(new Rect(mid - 250f, 225f, 500f, 50f), "MATCH OVER", 34, pale);
                 Label(new Rect(mid - 250f, 285f, 500f, 80f), Total.ToString(), 68, gold);
                 Label(new Rect(mid - 250f, 370f, 500f, 36f), newBest ? "New best score!" : "Best: " + best, 22, pale);
-                if (GUI.Button(new Rect(mid - 100f, 425f, 200f, 50f), "Play again  (Space)")) StartMatch();
+                if (GUI.Button(new Rect(mid - 130f, 420f, 260f, 66f), Touch ? "Play again" : "Play again  (Space)")) StartMatch();
             }
         }
 
-        void DrawCrosshair(float scale)
+        void DrawCrosshair()
         {
             Vector2 point = aim + (Phase == State.Charging ? Sway() : Vector2.zero);
             Vector3 screen = view.WorldToScreenPoint(new Vector3(point.x, point.y, Distance));
-            float x = screen.x / scale;
-            float y = (Screen.height - screen.y) / scale;
+            Vector2 canvas = ToCanvas(screen);
+            float x = canvas.x;
+            float y = canvas.y;
             var colour = new Color(1f, 1f, 1f, 0.95f);
             Box(new Rect(x - 16f, y - 1f, 10f, 3f), colour);
             Box(new Rect(x + 6f, y - 1f, 10f, 3f), colour);
